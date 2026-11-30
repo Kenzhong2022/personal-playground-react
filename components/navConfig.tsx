@@ -4,6 +4,7 @@ import {
   AppstoreOutlined,
   BgColorsOutlined,
   BookOutlined,
+  CloudOutlined,
   CodeOutlined,
   DeepSeekFilled,
   DashboardOutlined,
@@ -170,6 +171,12 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "飞书文档管理",
         description: "输入知识库 wiki 链接拉取自身及子文档列表",
         icon: <FileTextOutlined />,
+      },
+      {
+        key: "/admin/feishu-manager",
+        label: "飞书管理",
+        description: "以用户身份查看飞书云盘与 Wiki 文档列表（OAuth 授权）",
+        icon: <CloudOutlined />,
       },
       {
         key: "/admin/matting",
