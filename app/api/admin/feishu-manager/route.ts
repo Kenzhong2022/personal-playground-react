@@ -13,6 +13,9 @@ import { callPython, errorResponse } from "@/lib/pythonApi";
  *   GET ?type=wiki-nodes&spaceId=&parentNodeToken=
  *                          —— 转发 /api/feishu-manager/wiki/nodes，
  *                             懒加载某节点直属一级子节点（展开 has_child 行时调用）
+ *   GET ?type=file-statistics&fileToken=&fileType=&refresh=
+ *                          —— 转发 /api/feishu-manager/file-statistics，
+ *                             单文件流量统计（uv/pv/点赞），落库 5 分钟内复用
  *   GET ?type=auth-status  —— 转发 /api/feishu-manager/auth/status，当前用户是否已授权
  *   GET ?type=oauth-start  —— 转发 /api/feishu-manager/oauth/start（透传 origin 生成回调地址），
  *                             返回 authorize_url 供前端跳转
@@ -104,6 +107,28 @@ export async function GET(request: Request): Promise<NextResponse> {
     return ok ? NextResponse.json(body) : errorResponse(status, body);
   }
 
+  if (type === "file-statistics") {
+    const fileToken = params.get("fileToken") ?? "";
+    const fileType = params.get("fileType") ?? "docx";
+    if (!fileToken) {
+      return NextResponse.json({ error: "缺少 fileToken" }, { status: 400 });
+    }
+    const query = new URLSearchParams({
+      file_token: fileToken,
+      file_type: fileType,
+    });
+    if (params.get("refresh") === "true") query.set("refresh", "true");
+    const { ok, status, body } = await callPython(
+      `/api/feishu-manager/file-statistics?${query.toString()}`,
+      {
+        headers: request.headers.get("cookie")
+          ? { cookie: request.headers.get("cookie") as string }
+          : {},
+      },
+    );
+    return ok ? NextResponse.json(body) : errorResponse(status, body);
+  }
+
   if (type === "drive" || type === "wiki" || type === "auth-status") {
     const path =
       type === "drive"
@@ -132,7 +157,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   return NextResponse.json(
-    { error: "type 必须为 drive | drive-children | wiki | wiki-nodes | auth-status | oauth-start" },
+    {
+      error:
+        "type 必须为 drive | drive-children | wiki | wiki-nodes | file-statistics | auth-status | oauth-start",
+    },
     { status: 400 },
   );
 }
