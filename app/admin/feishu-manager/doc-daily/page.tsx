@@ -8,23 +8,22 @@ import {
   Empty,
   Modal,
   Spin,
-  Switch,
   Tag,
   Typography,
 } from "antd";
 import {
   ClockCircleOutlined,
-  DeleteOutlined,
   EyeOutlined,
   FileTextOutlined,
 } from "@ant-design/icons";
 import PageLayout from "@/components/PageLayout";
+import ScheduleList, { type ScheduleItem } from "@/components/feishu/ScheduleList";
 
 /**
- * @description 文档日报页（从飞书文档管理页「查看」新标签页进入）：左右布局，
- *   左侧上下布局——上方预览该文档最近一次快照 PDF，下方展示该文档的定时总结
- *   任务设置情况（启停 / 删除）；右侧为该文档的每日摘要记录列表，点击「查看」
- *   弹窗展示结构化总结（概述 / 内容要点 / 待办）
+ * @description 文档日报页（路由 /admin/feishu-manager/doc-daily，从飞书管理页
+ *   「查看」新标签页进入）：左右布局，左侧上下布局——上方预览该文档最近一次
+ *   快照 PDF，下方展示该文档的定时总结任务设置情况（启停 / 删除）；右侧为该
+ *   文档的每日摘要记录列表，点击「查看」弹窗展示结构化总结（概述 / 内容要点 / 待办）
  */
 
 /** @description 快照简要信息（GET ?doc_id= 返回的 current） */
@@ -54,58 +53,20 @@ type SummaryRecord = {
   created_at: string;
 };
 
-/** @description 定时总结任务（服务端 report_schedules 表行） */
-type ScheduleItem = {
-  id: string;
-  wiki_url: string;
-  /** 文档标题（保存时由后端从拉取历史补齐） */
-  title: string | null;
-  task_type: string;
-  model: string;
-  frequency: "daily" | "weekly" | "monthly";
-  time: string;
-  weekday: number | null;
-  month_day: number | null;
-  enabled: boolean;
-  last_run_at: string | null;
-  created_at: string;
-};
-
-/** @description scheduleLabel 只关心这几个字段 */
-type ScheduleLike = Pick<
-  ScheduleItem,
-  "frequency" | "time" | "weekday" | "month_day" | "model" | "enabled"
->;
-
-const WEEKDAY_OPTIONS = [
-  { value: 1, label: "周一" },
-  { value: 2, label: "周二" },
-  { value: 3, label: "周三" },
-  { value: 4, label: "周四" },
-  { value: 5, label: "周五" },
-  { value: 6, label: "周六" },
-  { value: 7, label: "周日" },
-];
-
-/** @description 定时任务的一句话摘要（列表行展示用） */
-const scheduleLabel = (d: ScheduleLike) => {
-  const when =
-    d.frequency === "daily"
-      ? "每天"
-      : d.frequency === "weekly"
-        ? `每周${
-            WEEKDAY_OPTIONS.find((w) => w.value === d.weekday)?.label.slice(1) ??
-            ""
-          }`
-        : `每月 ${d.month_day} 号`;
-  return `${when} ${d.time} · ${d.model}${d.enabled ? "" : " · 已停用"}`;
-};
+/** @description ISO 时间转本地时区显示（库内为 UTC，落库用 Supabase now() 默认值） */
+const fmtLocal = (iso: string) =>
+  new Date(iso).toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 
 /** @description 快照时间 / revision 标注（预览区上方展示） */
 const snapshotLabel = (s: SnapshotBrief) => {
-  const time = s.started_at
-    ? s.started_at.slice(0, 19).replace("T", " ")
-    : "";
+  const time = s.started_at ? fmtLocal(s.started_at) : "";
   return `revision ${s.revision ?? "—"} · ${time}`;
 };
 
@@ -294,7 +255,7 @@ function DocDailyContent() {
             ) : (
               <Empty
                 className="flex flex-1 flex-col items-center justify-center"
-                description="该文档还没有 PDF 快照，先在飞书文档管理页点击「更新快照」生成"
+                description="该文档还没有 PDF 快照，先在飞书管理页点击「总结」生成"
               />
             )}
           </div>
@@ -308,47 +269,14 @@ function DocDailyContent() {
                 共 {schedules.length} 个
               </Typography.Text>
             </div>
-            {schedules.length === 0 ? (
-              <Empty
-                description="该文档暂无定时任务，可在飞书文档管理页设置"
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                className="my-2"
-              />
-            ) : (
-              <ul className="flex max-h-48 flex-col gap-1 overflow-auto">
-                {schedules.map((s) => (
-                  <li key={s.id}>
-                    <div className="group flex w-full items-center rounded-md px-2 py-1.5 transition-colors hover:bg-(--ant-color-fill-tertiary)">
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs text-(--ant-color-text)">
-                          {scheduleLabel(s)}
-                        </div>
-                        <div className="truncate text-[11px] text-(--ant-color-text-tertiary)">
-                          上次执行：
-                          {s.last_run_at
-                            ? s.last_run_at.slice(0, 16).replace("T", " ")
-                            : "尚未执行"}
-                        </div>
-                      </div>
-                      <Switch
-                        size="small"
-                        checked={s.enabled}
-                        className="ml-1 shrink-0"
-                        onChange={(v) => void toggleSchedule(s, v)}
-                      />
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<DeleteOutlined />}
-                        className="ml-1 shrink-0 text-(--ant-color-text-quaternary) opacity-0 transition-opacity group-hover:opacity-100"
-                        title="删除该任务"
-                        onClick={() => void deleteSchedule(s)}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ScheduleList
+              className="max-h-48"
+              items={schedules}
+              emptyText="该文档暂无定时任务，可在飞书管理页设置"
+              emptyClassName="my-2"
+              onToggle={(item, enabled) => void toggleSchedule(item, enabled)}
+              onDelete={(item) => void deleteSchedule(item)}
+            />
           </div>
         </div>
 
@@ -374,7 +302,7 @@ function DocDailyContent() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs text-(--ant-color-text)">
-                      {s.created_at.slice(0, 16).replace("T", " ")}
+                      {fmtLocal(s.created_at)}
                     </span>
                     <Button
                       size="small"

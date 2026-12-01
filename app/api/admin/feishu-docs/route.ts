@@ -2,16 +2,12 @@ import { NextResponse } from "next/server";
 import { callPython, errorResponse } from "@/lib/pythonApi";
 
 /**
- * @description 飞书文档管理转发层：
+ * @description 飞书文档转发层（供 feishu-manager 列表页与 doc-daily 日报页使用）：
  *   GET  ?doc_id=       —— 转发 /api/reports/snapshots/{doc_id}，读最近一次成功快照（PDF 直链 + revision + 时间）
- *   GET  ?history=      —— 转发 /api/reports/fetch-history，读当前用户的 wiki 链接拉取历史
  *   GET  ?schedules=    —— 转发 /api/reports/schedules，读当前用户的定时总结任务列表
  *   GET  ?summaries=1&doc_id= —— 转发 /api/reports/summaries/{doc_id}，读某文档的历史总结列表
- *   POST action=list     —— 传 wiki_url，转发 /api/reports/docs 拉取链接自身及子文档列表；
- *                           Python 端拉取成功后自行解析标题落库拉取历史（同用户同链接去重）
- *   POST action=snapshot —— 传 node_token，转发 /api/reports/snapshots 对单篇文档导出 PDF 落桶落库
- *   POST action=summary  —— 传 node_token，转发 /api/reports/summaries 触发 AI 总结（Agent 读快照 PDF）
- *   POST action=history-delete —— 传 wiki_url，删除一条拉取历史
+ *   POST action=snapshot —— 传 doc_id（或 wiki node_token），转发 /api/reports/snapshots 对单篇文档导出 PDF 落桶落库
+ *   POST action=summary  —— 传 doc_id（或 wiki node_token），转发 /api/reports/summaries 触发 AI 总结（Agent 读快照 PDF）
  *   POST action=schedule-save   —— 保存/覆盖定时总结任务（同用户同链接唯一，Python 端校验字段）
  *   POST action=schedule-toggle —— 传 schedule_id + enabled，启用/停用定时任务
  *   POST action=schedule-delete —— 传 schedule_id，删除定时任务
@@ -55,10 +51,6 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
   const params = new URL(request.url).searchParams;
 
-  if (params.get("history") !== null) {
-    return forwardWithCookie(request, "GET", "/api/reports/fetch-history");
-  }
-
   if (params.get("schedules") !== null) {
     // 可选 wiki_url：Python 端只返回与该链接一致或位于其子树内的任务
     const wikiUrlParam = params.get("wiki_url");
@@ -99,6 +91,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     action?: unknown;
     wiki_url?: unknown;
     node_token?: unknown;
+    doc_id?: unknown;
+    title?: unknown;
     model?: unknown;
     schedule_id?: unknown;
     frequency?: unknown;
@@ -107,16 +101,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     month_day?: unknown;
     enabled?: unknown;
   } | null;
-  const action = typeof payload?.action === "string" ? payload.action : "list";
-
-  if (action === "history-delete") {
-    if (typeof payload?.wiki_url !== "string" || !payload.wiki_url.trim()) {
-      return NextResponse.json({ error: "请提供 wiki_url" }, { status: 400 });
-    }
-    return forwardWithCookie(request, "DELETE", "/api/reports/fetch-history", {
-      wiki_url: payload.wiki_url.trim(),
-    });
-  }
+  const action = typeof payload?.action === "string" ? payload.action : "";
 
   if (action === "schedule-save") {
     if (typeof payload?.wiki_url !== "string" || !payload.wiki_url.trim()) {
@@ -125,6 +110,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     // 字段校验在 Python 端（模型白名单 / 频率 / 时间格式），本层透传
     return forwardWithCookie(request, "POST", "/api/reports/schedules", {
       wiki_url: payload.wiki_url.trim(),
+      // 行级任务可带文档标题（Python 端缺失时回退拉取历史）
+      ...(typeof payload.title === "string" && payload.title.trim()
+        ? { title: payload.title.trim() }
+        : {}),
       model: payload.model,
       frequency: payload.frequency,
       time: payload.time,
@@ -157,43 +146,42 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  if (action === "list") {
-    if (typeof payload?.wiki_url !== "string" || !payload.wiki_url.trim()) {
-      return NextResponse.json({ error: "请提供飞书 wiki 链接" }, { status: 400 });
-    }
-    // 透传 Cookie：Python 端解析用户身份用于拉取历史落库
-    const cookie = request.headers.get("cookie");
-    const { ok, status, body } = await callPython("/api/reports/docs", {
-      method: "POST",
-      headers: cookie
-        ? { cookie, "Content-Type": "application/json" }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify({ wiki_url: payload.wiki_url.trim() }),
-    });
-    return ok ? NextResponse.json(body) : errorResponse(status, body);
-  }
-
   if (action === "snapshot") {
-    if (typeof payload?.node_token !== "string" || !payload.node_token.trim()) {
-      return NextResponse.json({ error: "请提供 node_token" }, { status: 400 });
+    // 兼容 doc_id 直传（文档列表行）与 wiki node_token（旧链接页）
+    const docId = typeof payload?.doc_id === "string" ? payload.doc_id.trim() : "";
+    const nodeToken =
+      typeof payload?.node_token === "string" ? payload.node_token.trim() : "";
+    if (!docId && !nodeToken) {
+      return NextResponse.json(
+        { error: "请提供 doc_id 或 node_token" },
+        { status: 400 },
+      );
     }
     const { ok, status, body } = await callPython("/api/reports/snapshots", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ wiki_node_token: payload.node_token.trim() }),
+      body: JSON.stringify(
+        docId ? { doc_id: docId } : { wiki_node_token: nodeToken },
+      ),
     });
     return ok ? NextResponse.json(body) : errorResponse(status, body);
   }
 
   if (action === "summary") {
     // AI 总结：Agent 自主读取最近快照 PDF 并产出结构化总结（耗时 10~60 秒）
-    // 可选 model 指定 Gemini 模型（后端白名单校验）
-    if (typeof payload?.node_token !== "string" || !payload.node_token.trim()) {
-      return NextResponse.json({ error: "请提供 node_token" }, { status: 400 });
+    // 可选 model 指定 Gemini 模型（后端白名单校验）；兼容 doc_id 直传
+    const docId = typeof payload?.doc_id === "string" ? payload.doc_id.trim() : "";
+    const nodeToken =
+      typeof payload?.node_token === "string" ? payload.node_token.trim() : "";
+    if (!docId && !nodeToken) {
+      return NextResponse.json(
+        { error: "请提供 doc_id 或 node_token" },
+        { status: 400 },
+      );
     }
-    const body: Record<string, string> = {
-      wiki_node_token: payload.node_token.trim(),
-    };
+    const body: Record<string, string> = docId
+      ? { doc_id: docId }
+      : { wiki_node_token: nodeToken };
     if (typeof payload?.model === "string" && payload.model.trim()) {
       body.model = payload.model.trim();
     }
