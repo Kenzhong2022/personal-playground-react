@@ -8,6 +8,7 @@ import {
   CodeOutlined,
   DeepSeekFilled,
   DashboardOutlined,
+  MessageOutlined,
   PictureOutlined,
   PlayCircleOutlined,
   SafetyOutlined,
@@ -16,6 +17,7 @@ import {
   TeamOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons";
+import { NewLark } from "@icon-park/react";
 
 export type NavGroup = {
   key: string;
@@ -40,9 +42,7 @@ export type NavChild = {
  */
 export function flattenNavChildren(children: NavChild[]): NavChild[] {
   return children.flatMap((child) =>
-    child.children?.length
-      ? flattenNavChildren(child.children)
-      : [child],
+    child.children?.length ? flattenNavChildren(child.children) : [child],
   );
 }
 
@@ -166,10 +166,25 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: <PictureOutlined />,
       },
       {
+        // 三级菜单：父项为分组不可跳转，点击展开子级；模块根路径重定向到默认子页
         key: "/admin/feishu-manager",
         label: "飞书管理",
-        description: "以用户身份查看飞书云盘与 Wiki 文档列表（OAuth 授权）",
-        icon: <CloudOutlined />,
+        description: "飞书云盘 / Wiki 文档与私聊会话管理（OAuth 授权）",
+        icon: <NewLark theme="outline" fill="#333" />,
+        children: [
+          {
+            key: "/admin/feishu-manager/docs",
+            label: "文档管理",
+            description: "以用户身份查看飞书云盘与 Wiki 文档列表（OAuth 授权）",
+            icon: <CloudOutlined />,
+          },
+          {
+            key: "/admin/feishu-manager/chats",
+            label: "对话管理",
+            description: "私聊监控：登记私聊会话、查看消息、以本人身份代发",
+            icon: <MessageOutlined />,
+          },
+        ],
       },
       {
         key: "/admin/matting",

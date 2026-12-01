@@ -82,3 +82,25 @@ body {
     0 20px 25px -5px rgb(0 0 0 / 0.1),
     0 8px 10px -6px rgb(0 0 0 / 0.1);
 }
+
+/* ===== icon-park 图标在 antd Menu 内跟随主题色 =====
+   @icon-park/react 传入 fill 属性时会把颜色写死为 SVG path 的 fill / stroke
+   表现属性（如 fill="#333"），不像 antd 图标那样继承 currentColor——选中态
+   不变色，暗色模式下 #333 也几乎不可见。CSS 的 fill / stroke 属性优先级高于
+   SVG 表现属性，这里在菜单内统一改为 currentColor，把颜色决定权交还给
+   antd Menu 的 color 管理（默认 / hover / 选中态自动联动）；
+   fill 与 stroke 必须同时覆盖（outline 主题的描边路径只有 stroke） */
+.ant-menu .i-icon svg path {
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+/* 选中态兜底：菜单项 / 子菜单标题选中时强制主题色（antd 本身已通过
+   ant-menu-item-selected、ant-menu-submenu-selected > ant-menu-submenu-title
+   的 color 联动到 currentColor，此规则保证 color 链路被覆盖时仍然生效；
+   不限定 -inline / -open，横向菜单选中的收起子菜单同样命中） */
+.ant-menu .ant-menu-item-selected .i-icon svg path,
+.ant-menu .ant-menu-submenu-selected > .ant-menu-submenu-title .i-icon svg path {
+  fill: var(--ant-color-primary);
+  stroke: var(--ant-color-primary);
+}

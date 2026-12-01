@@ -20,7 +20,7 @@ import PageLayout from "@/components/PageLayout";
 import ScheduleList, { type ScheduleItem } from "@/components/feishu/ScheduleList";
 
 /**
- * @description 文档日报页（路由 /admin/feishu-manager/doc-daily，从飞书管理页
+ * @description 文档日报页（路由 /admin/feishu-manager/doc-daily，从文档管理页
  *   「查看」新标签页进入）：左右布局，左侧上下布局——上方预览该文档最近一次
  *   快照 PDF，下方展示该文档的定时总结任务设置情况（启停 / 删除）；右侧为该
  *   文档的每日摘要记录列表，点击「查看」弹窗展示结构化总结（概述 / 内容要点 / 待办）

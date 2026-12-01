@@ -27,7 +27,7 @@ import {
 import dayjs from "dayjs";
 
 /**
- * @description 私聊监控面板（飞书管理页「私聊监控」Tab）：
+ * @description 私聊监控面板（飞书管理 · 对话管理页 /admin/feishu-manager/chats）：
  *   - 会话登记列表：chat_id / 对方 open_id / 断点状态，支持删除登记
  *   - 新增会话：① 对方 open_id（以本人身份发初始化消息换取 chat_id）
  *               ② 直接登记已有 chat_id（登记前试拉 1 条验证可读）
