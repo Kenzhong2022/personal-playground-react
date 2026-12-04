@@ -97,7 +97,7 @@ export default function AssistantContainer() {
   }
 
   return (
-    // 白卡外壳由 PageLayout 默认提供（wrapInCard=true），这里只管内部布局
+    // 白卡外壳由 PageLayout 默认提供（content 默认包裹白卡），这里只管内部布局
     <div className="flex flex-col h-full">
       {/* 消息区：min-h-0 + flex-1 保证内部滚动而不撑开外层 */}
       <div className="min-h-0 flex-1">

@@ -158,7 +158,9 @@ function PracticeSection() {
   );
 
   useEffect(() => {
-    // 每次拉取前先清掉旧错误，避免删 query / 重试时残留上一次的错误文案
+    // 每次拉取前先清掉旧错误，避免删 query / 重试时残留上一次的错误文案；
+    // 拉取前置的状态复位属于外部数据同步的一部分（与 media / presets 页同款约定）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setError(null);
 
     if (!id) {
@@ -218,11 +220,11 @@ function PracticeSection() {
   return (
     <PageLayout
       // 工作台模式需要 overflow-hidden + rounded-tr-lg；错误 / 初次加载只需容器底色
-      contentClassName={
-        problem
+      content={{
+        className: problem
           ? "overflow-hidden rounded-tr-lg bg-(--ant-color-bg-container)"
-          : "bg-(--ant-color-bg-container)"
-      }
+          : "bg-(--ant-color-bg-container)",
+      }}
       header={<PageHeader extra={navExtra} />}
     >
       {problem === undefined ? (

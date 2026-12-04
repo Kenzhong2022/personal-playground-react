@@ -56,7 +56,7 @@ export default function PlaygroundPage() {
           description="选择语言编写任意代码，提交到服务端沙箱执行（不关联题目、不保存提交记录）"
         />
       }
-      contentClassName="h-[calc(100vh-160px)]"
+      content={{ className: "h-[calc(100vh-160px)]" }}
     >
       <PlaygroundSection />
     </PageLayout>

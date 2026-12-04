@@ -28,7 +28,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { canLeavePage } from "@/lib/leave-guard";
 import { NAV_GROUPS, flattenNavChildren, getActiveGroup } from "./navConfig";
-import { useThemeMode, type ThemeMode } from "./useThemeMode";
+import { useThemeMode, type ThemeMode } from "@/hooks/useThemeMode";
 
 // 弹出面板里的菜单项：标题 + 描述，整体可点击；active 时用主色浅背景高亮
 function NavMenuItem({

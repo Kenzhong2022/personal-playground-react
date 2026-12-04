@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useThemeMode } from "@/hooks/useThemeMode";
 
 // Turnstile 站点密钥（公开值，仅用于前端渲染组件，不涉及验证能力）
 const SITE_KEY = "0x4AAAAAAGGlQTWbjhEZGFdF";
