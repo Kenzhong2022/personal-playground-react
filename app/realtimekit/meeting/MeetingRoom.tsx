@@ -36,6 +36,8 @@ export default function MeetingRoom({
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [roomName, setRoomName] = useState("");
   const [isHost, setIsHost] = useState(false);
+  // 扬声器音量（0-100）：PreJoin 预览时调节，进入通话后由 Room 持续应用到混流播放
+  const [speakerVolume, setSpeakerVolume] = useState(100);
   const [state, setState] = useState<JoinState>(
     initialRoomCode ? { status: "joining" } : { status: "idle" },
   );
@@ -87,7 +89,7 @@ export default function MeetingRoom({
         window.history.replaceState(
           null,
           "",
-          `/CodeAgent/meeting?room=${data.roomCode}`,
+          `/realtimekit/meeting?room=${data.roomCode}`,
         );
         // 先进入自绘面板确认设备，再真正加入会议
         setState({ status: "prejoin" });
@@ -163,7 +165,7 @@ export default function MeetingRoom({
     setRoomCode(null);
     setRoomName("");
     setState({ status: "idle" });
-    window.history.replaceState(null, "", "/CodeAgent/meeting");
+    window.history.replaceState(null, "", "/realtimekit/meeting");
   }, []);
 
   /*
@@ -315,6 +317,8 @@ export default function MeetingRoom({
           roomCode={roomCode}
           roomName={roomName}
           isHost={isHost}
+          speakerVolume={speakerVolume}
+          onSpeakerVolumeChange={setSpeakerVolume}
           onEnter={() => setState({ status: "joined" })}
           onRename={setRoomName}
           /*
@@ -332,6 +336,7 @@ export default function MeetingRoom({
           roomCode={roomCode}
           roomName={roomName}
           isHost={isHost}
+          speakerVolume={speakerVolume}
           onClosed={resetToIdle}
         />
       )}

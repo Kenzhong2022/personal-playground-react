@@ -1,10 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { App as AntApp, Button, Input, Select } from "antd";
+import {
+  App as AntApp,
+  Button,
+  Card,
+  Dropdown,
+  Input,
+  Slider,
+  Space,
+  type MenuProps,
+} from "antd";
 import {
   AudioMutedOutlined,
   AudioOutlined,
+  CaretDownOutlined,
+  SoundOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons";
 import { useRealtimeKitMeeting } from "@cloudflare/realtimekit-react";
@@ -13,7 +24,8 @@ import DisabledIcon from "@/components/DisabledIcon";
 import UnderlineInput from "@/components/UnderlineInput";
 
 /**
- * @description 进入前面板：自绘设备预览（摄像头画面 / 麦克风与摄像头开关 / 设备切换 / 昵称），
+ * @description 进入前面板：自绘设备预览（摄像头画面 / 麦克风与摄像头开关（尾部
+ *              内联设备下拉）/ 扬声器设备与音量滑条 / 昵称），
  *              房主可在此修改会议名称；媒体与改名等自身业务内聚在组件里，
  *              「进入 / 取消 / 改名成功」通过回调上抛给编排层（MeetingRoom）
  */
@@ -21,6 +33,8 @@ export default function PreJoin({
   roomCode,
   roomName,
   isHost,
+  speakerVolume,
+  onSpeakerVolumeChange,
   onEnter,
   onRename,
   onCancel,
@@ -28,6 +42,10 @@ export default function PreJoin({
   roomCode: string | null;
   roomName: string;
   isHost: boolean;
+  /** @description 扬声器音量（0-100），由编排层持有，进入通话后继续生效 */
+  speakerVolume: number;
+  /** @description 音量滑条拖动回调 */
+  onSpeakerVolumeChange: (volume: number) => void;
   /** @description meeting.join() 成功后通知编排层切到通话界面 */
   onEnter: () => void;
   /** @description 房主改名成功后通知编排层同步（分享文案 / 通话顶栏） */
@@ -218,24 +236,38 @@ export default function PreJoin({
     [devices, message, self],
   );
 
-  const deviceOptions = (list: MediaDeviceInfo[], typeLabel: string) =>
+  /** @description 设备列表转下拉菜单项：无 label（未授权时）按序号兜底命名 */
+  const deviceMenuItems = (list: MediaDeviceInfo[], typeLabel: string) =>
     list.map((device, index) => ({
-      value: device.deviceId,
+      key: device.deviceId,
       label: device.label || `${typeLabel} ${index + 1}`,
     }));
 
+  /** @description 拼装设备下拉菜单：当前设备高亮，点击即切换 */
+  const deviceMenu = (
+    list: MediaDeviceInfo[],
+    typeLabel: string,
+    currentId?: string,
+  ): MenuProps => ({
+    items: deviceMenuItems(list, typeLabel),
+    selectable: true,
+    selectedKeys: currentId ? [currentId] : [],
+    onClick: ({ key }) => void switchDevice(key),
+  });
+
   return (
-    <div className="flex h-full items-center justify-center overflow-auto p-4">
-      <div className="grid w-full max-w-3xl gap-6 md:grid-cols-[minmax(0,1fr)_260px]">
+    <Card className="layout-fill-card">
+      <div className="flex flex-row items-center justify-center gap-4">
         {/* 左侧：摄像头预览 + 开关 + 设备选择 */}
-        <div className="flex flex-col gap-3">
+        <div className="flex-2 flex flex-col gap-3">
+          {/* 摄像头预览 */}
           <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
             <video
               ref={videoRef}
               autoPlay
               muted
               playsInline
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover p-2"
             />
             {!videoEnabled && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-(--ant-color-text-tertiary)">
@@ -244,62 +276,97 @@ export default function PreJoin({
               </div>
             )}
           </div>
+
+          {/* 麦克风 / 摄像头开关：主体切换开关，尾部下拉点开列出设备 */}
           <div className="flex gap-2">
-            <Button
-              icon={
-                audioEnabled ? (
-                  <AudioOutlined />
-                ) : (
-                  /* AudioMutedOutlined 自带斜线，只需标红 */
-                  <span style={{ color: "#ef4444" }}>
-                    <AudioMutedOutlined />
-                  </span>
-                )
-              }
-              onClick={toggleAudio}
-            >
-              {audioEnabled ? "关闭麦克风" : "开启麦克风"}
-            </Button>
-            <Button
-              icon={
-                videoEnabled ? (
-                  <VideoCameraOutlined />
-                ) : (
-                  <DisabledIcon>
+            <Space.Compact className="flex-1">
+              <Button
+                className="flex-1"
+                icon={
+                  audioEnabled ? (
+                    <AudioOutlined />
+                  ) : (
+                    /* AudioMutedOutlined 自带斜线，只需标红 */
+                    <span style={{ color: "#ef4444" }}>
+                      <AudioMutedOutlined />
+                    </span>
+                  )
+                }
+                onClick={toggleAudio}
+              >
+                {audioEnabled ? "关闭麦克风" : "开启麦克风"}
+              </Button>
+              <Dropdown
+                trigger={["click"]}
+                disabled={!devices.audio.length}
+                menu={deviceMenu(
+                  devices.audio,
+                  "麦克风",
+                  current.audio?.deviceId,
+                )}
+              >
+                <Button icon={<CaretDownOutlined />} />
+              </Dropdown>
+            </Space.Compact>
+            <Space.Compact className="flex-1">
+              <Button
+                className="flex-1"
+                icon={
+                  videoEnabled ? (
                     <VideoCameraOutlined />
-                  </DisabledIcon>
-                )
-              }
-              onClick={toggleVideo}
-            >
-              {videoEnabled ? "关闭摄像头" : "开启摄像头"}
-            </Button>
+                  ) : (
+                    <DisabledIcon>
+                      <VideoCameraOutlined />
+                    </DisabledIcon>
+                  )
+                }
+                onClick={toggleVideo}
+              >
+                {videoEnabled ? "关闭摄像头" : "开启摄像头"}
+              </Button>
+              <Dropdown
+                trigger={["click"]}
+                disabled={!devices.video.length}
+                menu={deviceMenu(
+                  devices.video,
+                  "摄像头",
+                  current.video?.deviceId,
+                )}
+              >
+                <Button icon={<CaretDownOutlined />} />
+              </Dropdown>
+            </Space.Compact>
           </div>
-          <Select
-            size="small"
-            placeholder="麦克风"
-            value={current.audio?.deviceId}
-            onChange={switchDevice}
-            options={deviceOptions(devices.audio, "麦克风")}
-          />
-          <Select
-            size="small"
-            placeholder="摄像头"
-            value={current.video?.deviceId}
-            onChange={switchDevice}
-            options={deviceOptions(devices.video, "摄像头")}
-          />
-          <Select
-            size="small"
-            placeholder="扬声器"
-            value={current.speaker?.deviceId}
-            onChange={switchDevice}
-            options={deviceOptions(devices.speaker, "扬声器")}
-          />
+
+          {/* 扬声器：下拉选设备 + 音量滑条（作用于会议混流播放，进入通话后生效） */}
+          <div className="flex items-center gap-2">
+            <Dropdown
+              trigger={["click"]}
+              disabled={!devices.speaker.length}
+              menu={deviceMenu(
+                devices.speaker,
+                "扬声器",
+                current.speaker?.deviceId,
+              )}
+            >
+              <Button icon={<SoundOutlined />} title="扬声器设备" />
+            </Dropdown>
+            <Slider
+              className="flex-1"
+              min={0}
+              max={100}
+              value={speakerVolume}
+              onChange={onSpeakerVolumeChange}
+              tooltip={{ formatter: (v) => `${v ?? 0}%` }}
+            />
+            <span className="w-10 shrink-0 text-right text-xs text-(--ant-color-text-secondary)">
+              {speakerVolume}%
+            </span>
+          </div>
         </div>
 
         {/* 右侧：会议信息 + 昵称 + 进入按钮 */}
-        <div className="flex flex-col justify-center gap-4">
+        <div className="flex-1 flex flex-col justify-center gap-4">
           <div>
             {/* 会议名称：点击即改，进入会议时统一提交；空时占位显示默认会议名称 */}
             <UnderlineInput
@@ -346,11 +413,11 @@ export default function PreJoin({
           {error && (
             <div className="text-xs text-(--ant-color-error)">{error}</div>
           )}
-          <Button type="text" block onClick={onCancel}>
+          <Button type="default" block onClick={onCancel}>
             取消
           </Button>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

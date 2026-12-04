@@ -8,24 +8,31 @@ import { RtkMeeting, useLanguage } from "@cloudflare/realtimekit-react-ui";
 import { formatRoomCode } from "@/lib/room-code";
 import { copyText } from "@/lib/clipboard";
 import { zhCN } from "./zh-CN";
+import { useSpeakerVolume } from "./useSpeakerVolume";
 
 /**
  * @description 会议主体：顶部会议名称 / 会议号 / 房主操作 / 分享入口 + 官方 Meeting UI。
- *              语言切换、分享、关闭会议等业务内聚在组件里，关闭成功后回调编排层回入口
+ *              语言切换、分享、关闭会议、扬声器音量应用等业务内聚在组件里，
+ *              关闭成功后回调编排层回入口
  */
 export default function Room({
   roomCode,
   roomName,
   isHost,
+  speakerVolume,
   onClosed,
 }: {
   roomCode: string | null;
   roomName: string;
   isHost: boolean;
+  /** @description 扬声器音量（0-100，PreJoin 设置，进入后持续生效） */
+  speakerVolume: number;
   /** @description 房主关闭会议成功后通知编排层重置回入口 */
   onClosed: () => void;
 }) {
   const { meeting } = useRealtimeKitMeeting();
+  // 把音量应用到会议混流播放元素（远端人声 / 共享声音），SDK 无音量 API
+  useSpeakerVolume(speakerVolume);
   // 界面语言：默认中文，可切回官方英文；useLanguage 会把中文包覆盖到默认英文包上
   const [lang, setLang] = useState<"zh" | "en">("zh");
   const t = useLanguage(lang === "zh" ? zhCN : undefined);
@@ -36,7 +43,7 @@ export default function Room({
   // 分享内容仿照飞书会议邀请：主题 / 会议 ID / 会议链接
   const displayCode = roomCode ? formatRoomCode(roomCode) : "";
   const inviteUrl = roomCode
-    ? `${window.location.origin}/CodeAgent/meeting?room=${roomCode}`
+    ? `${window.location.origin}/realtimekit/meeting?room=${roomCode}`
     : "";
   const inviteText = `邀请你加入视频通话
 

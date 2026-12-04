@@ -412,6 +412,8 @@ export default function AdminPresetsPage() {
   }, [message]);
 
   useEffect(() => {
+    // 首次挂载拉取预设列表；load 开头的 loading 置位是外部数据同步的一部分
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 

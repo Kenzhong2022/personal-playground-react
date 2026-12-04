@@ -27,7 +27,12 @@ import {
 } from "@ant-design/icons";
 import { usePathname, useRouter } from "next/navigation";
 import { canLeavePage } from "@/lib/leave-guard";
-import { NAV_GROUPS, flattenNavChildren, getActiveGroup } from "./navConfig";
+import {
+  NAV_SECTIONS,
+  findActiveLeaf,
+  flattenSideNav,
+  getActiveSection,
+} from "./navConfig";
 import { useThemeMode, type ThemeMode } from "@/hooks/useThemeMode";
 
 // 弹出面板里的菜单项：标题 + 描述，整体可点击；active 时用主色浅背景高亮
@@ -70,13 +75,10 @@ export default function TopNav({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const activeGroup = getActiveGroup(pathname);
-  // 与 SideNav 同一算法：叶子节点里取最长前缀命中的 key（子路由归入所属菜单项），
-  // 用于弹出面板高亮当前项；无命中时不高亮任何项
-  const leaves = flattenNavChildren(activeGroup.children);
-  const currentKey = leaves
-    .filter((child) => pathname.startsWith(child.key))
-    .sort((a, b) => b.key.length - a.key.length)[0]?.key;
+  const activeSection = getActiveSection(pathname);
+  // 与 SideNav 同一判定：树内按 URL 最长前缀匹配得到当前叶子；
+  // 无命中时弹出面板不高亮任何项
+  const activeLeaf = findActiveLeaf(activeSection.sideNav, pathname);
   const [searchOpen, setSearchOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
   const { token } = theme.useToken();
@@ -94,17 +96,17 @@ export default function TopNav({
   };
 
   // 一级菜单：弹出面板平铺展示叶子菜单项（嵌套子级展开为同级卡片，带描述的大块菜单项）
-  const navItems: MenuProps["items"] = NAV_GROUPS.map((group) => ({
-    key: group.key,
-    icon: group.icon,
-    label: group.label,
-    children: flattenNavChildren(group.children).map((child) => ({
+  const navItems: MenuProps["items"] = NAV_SECTIONS.map((section) => ({
+    key: section.key,
+    icon: section.icon,
+    label: section.label,
+    children: flattenSideNav(section.sideNav).map((child) => ({
       key: child.key,
       label: (
         <NavMenuItem
           title={child.label}
           description={child.description}
-          active={child.key === currentKey}
+          active={child.key === activeLeaf?.key}
         />
       ),
     })),
@@ -155,7 +157,7 @@ export default function TopNav({
       <Menu
         mode="horizontal"
         className="top-nav-menu"
-        selectedKeys={[activeGroup.key]}
+        selectedKeys={[activeSection.key]}
         style={{ flex: 1, minWidth: 0, borderBottom: "none" }}
         items={navItems}
         popupRender={popupRender}
@@ -168,9 +170,9 @@ export default function TopNav({
               router.push(key);
               return;
             }
-            const group = NAV_GROUPS.find((item) => item.key === key);
-            if (group) {
-              const firstLeaf = flattenNavChildren(group.children)[0]?.key;
+            const section = NAV_SECTIONS.find((item) => item.key === key);
+            if (section) {
+              const firstLeaf = flattenSideNav(section.sideNav)[0]?.key;
               if (firstLeaf) router.push(firstLeaf);
             }
           });

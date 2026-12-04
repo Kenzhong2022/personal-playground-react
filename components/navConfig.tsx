@@ -19,46 +19,71 @@ import {
 } from "@ant-design/icons";
 import { NewLark } from "@icon-park/react";
 
-export type NavGroup = {
+/**
+ * @description 侧边栏菜单节点（二级 / 三级及更深统一此结构）：叶子项 key 即目标
+ *              路由；带 children 的节点是分组，自身不可跳转、点击展开子级
+ *              （key 只需唯一、不对应真实路由）
+ */
+export type SideNavItem = {
   key: string;
   label: string;
-  icon?: ReactNode;
-  // 二级菜单项，key 即目标路由；支持再嵌套 children 形成三级菜单（父项为分组，
-  // 自身不可跳转，点击展开子级），description 用于顶部导航弹出面板
-  children: NavChild[];
-};
-
-export type NavChild = {
-  key: string;
-  label: string;
+  /** 顶部导航弹出面板里的说明文案 */
   description?: string;
   icon?: ReactNode;
-  children?: NavChild[];
+  /** 子级菜单：分组子项，可继续嵌套分组或叶子 */
+  children?: SideNavItem[];
 };
 
 /**
- * @description 展开菜单树的所有叶子节点（跳过带 children 的分组层）：
+ * @description 一级导航项 = 顶部导航分区：key 为模块路由前缀，命中即决定顶部导航
+ *              高亮并挂载其侧边栏菜单树；树内当前激活的叶子由 SideNav 按 URL
+ *              最长前缀匹配决定
+ */
+export type NavSection = {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  /** 该模块的侧边栏菜单树 */
+  sideNav: SideNavItem[];
+};
+
+/**
+ * @description 展开侧边栏菜单树的所有叶子节点（跳过带 children 的分组层）：
  *              侧边栏选中匹配、顶部弹出面板平铺展示都以叶子为准
  */
-export function flattenNavChildren(children: NavChild[]): NavChild[] {
+export function flattenSideNav(children: SideNavItem[]): SideNavItem[] {
   return children.flatMap((child) =>
-    child.children?.length ? flattenNavChildren(child.children) : [child],
+    child.children?.length ? flattenSideNav(child.children) : [child],
   );
 }
 
 /**
- * 一级导航配置
+ * @description 在侧边栏菜单树中找到当前路径激活的叶子（最长前缀命中）：
+ *              树内匹配 URL → 得到当前叶子节点，匹配不上返回 undefined。
+ *              侧边栏选中高亮与顶部弹出面板高亮共用此判定
+ */
+export function findActiveLeaf(
+  sideNav: SideNavItem[],
+  pathname: string,
+): SideNavItem | undefined {
+  return flattenSideNav(sideNav)
+    .filter((leaf) => pathname.startsWith(leaf.key))
+    .sort((a, b) => b.key.length - a.key.length)[0];
+}
+
+/**
+ * 一级导航配置（导航层级模型：顶部导航 → sideNav 菜单树 → 路由叶子）
  *
- * 约定：二级菜单统一使用真实子路由（如 /CodeAgent/problems、/admin/users），
+ * 约定：侧边栏叶子统一使用真实子路由（如 /CodeAgent/problems、/admin/users），
  * 不再用 ?tab= 查询参数——子路由支持嵌套深链（/admin/users/[id]）、
  * 按路由分包与 middleware 前缀守卫；各模块根路径（/problems 等）重定向到默认子页
  */
-export const NAV_GROUPS: NavGroup[] = [
+export const NAV_SECTIONS: NavSection[] = [
   {
     key: "/colors",
     label: "色系",
     icon: <BgColorsOutlined />,
-    children: [
+    sideNav: [
       {
         // 子项 key 不能与分组 key 相同：antd Menu 内部按 key 建扁平映射，重复会互相覆盖
         key: "/colors/preview",
@@ -72,7 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "/css-vars",
     label: "CSS 变量",
     icon: <ApiOutlined />,
-    children: [
+    sideNav: [
       {
         key: "/css-vars/preview",
         label: "CSS 变量",
@@ -85,7 +110,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "/CodeAgent",
     label: "CodeAgent",
     icon: <AppstoreOutlined />,
-    children: [
+    sideNav: [
       {
         key: "/CodeAgent/home",
         label: "首页",
@@ -110,8 +135,22 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "临时执行简单代码脚本（多语言沙箱）",
         icon: <PlayCircleOutlined />,
       },
+    ],
+  },
+  {
+    // Cloudflare RealtimeKit：实时视频 / 音频应用域（通话预设 + 视频通话）
+    key: "/realtimekit",
+    label: "Cloudflare RealtimeKit",
+    icon: <VideoCameraOutlined />,
+    sideNav: [
       {
-        key: "/CodeAgent/meeting",
+        key: "/realtimekit/presets",
+        label: "通话预设",
+        description: "RealtimeKit 预设与权限管理（会中角色能力配置）",
+        icon: <ApiOutlined />,
+      },
+      {
+        key: "/realtimekit/meeting",
         label: "视频通话",
         description: "创建 1v1 视频 / 语音通话会议并邀请对方",
         icon: <VideoCameraOutlined />,
@@ -122,7 +161,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "/admin",
     label: "后台管理中心",
     icon: <SettingOutlined />,
-    children: [
+    sideNav: [
       {
         key: "/admin/dashboard",
         label: "仪表盘",
@@ -130,10 +169,26 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: <DashboardOutlined />,
       },
       {
-        key: "/admin/problems",
-        label: "题目管理",
-        description: "题库浏览与增删改查，按数据集筛选",
+        // 三级菜单：父项为分组不可跳转，点击展开子级；分组 key 不与子项重复
+        // （antd Menu 按 key 扁平建映射），也不对应真实路由（点击只展开）
+        key: "/admin/problem-center",
+        label: "题库中心",
+        description: "题库与提交记录管理（题目增删改查 / 用户提交维护）",
         icon: <BookOutlined />,
+        children: [
+          {
+            key: "/admin/problems",
+            label: "题目管理",
+            description: "题库浏览与增删改查，按数据集筛选",
+            icon: <BookOutlined />,
+          },
+          {
+            key: "/admin/submissions",
+            label: "提交管理",
+            description: "所有用户的提交记录查看与维护",
+            icon: <BookOutlined />,
+          },
+        ],
       },
       {
         key: "/admin/users",
@@ -146,18 +201,6 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "角色管理",
         description: "角色与权限管理（规划中）",
         icon: <SafetyOutlined />,
-      },
-      {
-        key: "/admin/submissions",
-        label: "提交管理",
-        description: "所有用户的提交记录查看与维护",
-        icon: <BookOutlined />,
-      },
-      {
-        key: "/admin/presets",
-        label: "通话预设",
-        description: "RealtimeKit 预设与权限管理（会中角色能力配置）",
-        icon: <ApiOutlined />,
       },
       {
         key: "/admin/media",
@@ -196,15 +239,12 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-// 按当前路径找到所属的一级导航：优先匹配分组 key，其次匹配任意二级子项 key
-// （如 /problems/list 归属 /admin 分组，路径前缀与分组 key 不同）；
-// 找不到时默认第一个
-export function getActiveGroup(pathname: string): NavGroup {
+// 顶部导航高亮只由第一层决定：模块所有子路由都挂在分区 key 前缀下，前缀命中
+// 即归属该分区并挂载其 sideNav；当前激活的叶子菜单项由 SideNav 在树内按 URL
+// 最长前缀匹配。找不到时默认第一个
+export function getActiveSection(pathname: string): NavSection {
   return (
-    NAV_GROUPS.find(
-      (group) =>
-        pathname.startsWith(group.key) ||
-        group.children.some((child) => pathname.startsWith(child.key)),
-    ) ?? NAV_GROUPS[0]
+    NAV_SECTIONS.find((section) => pathname.startsWith(section.key)) ??
+    NAV_SECTIONS[0]
   );
 }

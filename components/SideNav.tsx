@@ -1,52 +1,62 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useState } from "react";
 import { Layout, Menu, theme } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { canLeavePage } from "@/lib/leave-guard";
-import { flattenNavChildren, type NavChild } from "./navConfig";
+import {
+  findActiveLeaf,
+  flattenSideNav,
+  getActiveSection,
+  type SideNavItem,
+} from "./navConfig";
 import { useSessionUser } from "./SessionProvider";
 
-type SideItem = NavChild;
+/**
+ * @description 分组是否涵盖当前路径：分组 key 与子路由无前缀关系
+ *              （如题库中心 → /admin/problems），按「分组下任一叶子命中」判定
+ */
+function groupCoversPath(item: SideNavItem, pathname: string): boolean {
+  return flattenSideNav(item.children ?? []).some((leaf) =>
+    pathname.startsWith(leaf.key),
+  );
+}
 
-// 侧边栏：渲染传入的二级菜单树（叶子为路由项，带 children 的项渲染为可展开的子菜单）；
-// 收缩状态由顶部传入
-export default function SideNav({
-  groupKey,
-  items,
-  collapsed,
-}: {
-  groupKey: string;
-  items: SideItem[];
-  collapsed: boolean;
-}) {
+/**
+ * @description 侧边栏：按当前路径解析所属一级分区并渲染其 sideNav 菜单树
+ *              （叶子为路由项，带 children 的项渲染为可展开的子菜单）；
+ *              选中与自动展开以叶子路由为准
+ * @param collapsed 收缩状态，由顶部导航传入
+ */
+export default function SideNav({ collapsed }: { collapsed: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
-  // 选中匹配以叶子为准、取最长前缀命中（如 /admin/problems/detail 归入
-  // /admin/problems 而非 /admin）；匹配不上时不高亮任何项
-  const leaves = flattenNavChildren(items);
-  const selectedKey = leaves
-    .filter((item) => pathname.startsWith(item.key))
-    .sort((a, b) => b.key.length - a.key.length)[0]?.key;
-  // 深链进入子菜单时自动展开对应父项（如直接访问分组内页）
+  // 顶部导航 → 侧边栏的绑定关系自包含：与 TopNav 用同一纯函数解析同一 pathname，
+  // 所得分区一致（当前激活的叶子由下方按 URL 最长前缀匹配决定）
+  const activeSection = getActiveSection(pathname);
+  // 树内按 URL 最长前缀匹配，得到当前激活的叶子（选中高亮即它的 key）
+  const activeLeaf = findActiveLeaf(activeSection.sideNav, pathname);
+  // 深链进入子菜单时自动展开对应父项（按分组内叶子路由命中判定）
   const [openKeys, setOpenKeys] = useState<string[]>(() =>
-    items
-      .filter((item) => item.children?.length && pathname.startsWith(item.key))
+    activeSection.sideNav
+      .filter(
+        (item) => item.children?.length && groupCoversPath(item, pathname),
+      )
       .map((item) => item.key),
   );
-  // 站内导航进入新的子菜单范围时追加展开，已手动折叠的不强开
-  useEffect(() => {
-    setOpenKeys((prev) => {
-      const next = new Set(prev);
-      for (const item of items) {
-        if (item.children?.length && pathname.startsWith(item.key)) {
-          next.add(item.key);
-        }
+  // 站内导航进入新的子菜单范围时追加展开，已手动折叠的不强开；
+  // 路径是派生源，按 React「渲染期调整派生状态」模式同步，避免 effect 级联渲染
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    const next = new Set(openKeys);
+    for (const item of activeSection.sideNav) {
+      if (item.children?.length && groupCoversPath(item, pathname)) {
+        next.add(item.key);
       }
-      return [...next];
-    });
-  }, [pathname, items]);
+    }
+    setOpenKeys([...next]);
+  }
   // 登录态由根布局服务端验签后经 Context 下发，SSR 首屏即真实用户
   const user = useSessionUser();
   const { token } = theme.useToken();
@@ -85,13 +95,13 @@ export default function SideNav({
         </div>
         <Menu
           // key 变化时重建菜单，避免上一组菜单的选中态与展开态残留
-          key={groupKey}
+          key={activeSection.key}
           theme="light"
           mode="inline"
-          selectedKeys={selectedKey ? [selectedKey] : []}
+          selectedKeys={activeLeaf ? [activeLeaf.key] : []}
           openKeys={collapsed ? [] : openKeys}
           onOpenChange={(keys) => setOpenKeys([...keys])}
-          items={items}
+          items={activeSection.sideNav}
           onClick={({ key }) => {
             // 叶子 key 均为路由路径；分组父项点击只展开/收起，不跳转
             if (!key.startsWith("/")) return;
