@@ -1,5 +1,6 @@
 ﻿﻿import { NextResponse } from "next/server";
 import { callPython, errorResponse } from "@/lib/pythonApi";
+import { getFeishuAuthState, getFeishuAuthorizeUrl } from "@/lib/feishuAuth";
 
 /**
  * @description 飞书用户身份接口转发层（user_access_token 按登录用户落库隔离，
@@ -16,9 +17,12 @@ import { callPython, errorResponse } from "@/lib/pythonApi";
  *   GET ?type=file-statistics&fileToken=&fileType=&refresh=
  *                          —— 转发 /api/feishu-manager/file-statistics，
  *                             单文件流量统计（uv/pv/点赞），落库 5 分钟内复用
- *   GET ?type=auth-status  —— 转发 /api/feishu-manager/auth/status，当前用户是否已授权
- *   GET ?type=oauth-start  —— 转发 /api/feishu-manager/oauth/start（透传 origin 生成回调地址），
- *                             返回 authorize_url 供前端跳转
+ *   GET ?type=auth-status  —— 当前用户是否已授权（核心查询在 lib/feishuAuth，与
+ *                             服务端组件共用）
+ *   GET ?type=oauth-start  —— 生成 OAuth 授权链接（透传 origin 拼回调地址，核心
+ *                             查询在 lib/feishuAuth）：默认返回 authorize_url JSON
+ *                             供前端钩子跳转；redirect=1 时 302 直接跳飞书
+ *                             （服务端组件的纯链接按钮使用，保证 state 时效）
  *   POST action=oauth-exchange —— 传 code + state，转发 /api/feishu-manager/oauth/exchange
  *   Python 端未授权时返回 401，原样透传给前端引导重新授权
  */
@@ -129,13 +133,19 @@ export async function GET(request: Request): Promise<NextResponse> {
     return ok ? NextResponse.json(body) : errorResponse(status, body);
   }
 
-  if (type === "drive" || type === "wiki" || type === "auth-status") {
+  // 授权门查询：核心逻辑在 lib（route / 服务端组件共用），此处只做 HTTP 映射
+  if (type === "auth-status") {
+    const res = await getFeishuAuthState(request.headers.get("cookie"));
+    return res.ok
+      ? NextResponse.json({ authorized: res.data })
+      : errorResponse(res.status, { error: res.error });
+  }
+
+  if (type === "drive" || type === "wiki") {
     const path =
       type === "drive"
         ? `/api/feishu-manager/drive/list${refreshSuffix}`
-        : type === "wiki"
-          ? `/api/feishu-manager/wiki/list${refreshSuffix}`
-          : "/api/feishu-manager/auth/status";
+        : `/api/feishu-manager/wiki/list${refreshSuffix}`;
     const { ok, status, body } = await callPython(path, {
       headers: request.headers.get("cookie")
         ? { cookie: request.headers.get("cookie") as string }
@@ -149,11 +159,17 @@ export async function GET(request: Request): Promise<NextResponse> {
     if (!origin) {
       return NextResponse.json({ error: "无法推导前端 origin" }, { status: 400 });
     }
-    return forwardWithCookie(
-      request,
-      "GET",
-      `/api/feishu-manager/oauth/start?origin=${encodeURIComponent(origin)}`,
-    );
+    const res = await getFeishuAuthorizeUrl(request.headers.get("cookie"), origin);
+    if (!res.ok) {
+      return errorResponse(res.status, { error: res.error });
+    }
+    // redirect=1：服务端组件的「去授权」按钮是纯 <a> 链接（无 onClick），
+    // 点击时现场生成授权链接并 302 跳飞书——state 时效不因页面停留而过期；
+    // 不带 redirect 参数时保持原 JSON 返回（前端钩子仍在使用）
+    if (new URL(request.url).searchParams.get("redirect") === "1") {
+      return NextResponse.redirect(res.data, 302);
+    }
+    return NextResponse.json({ authorize_url: res.data });
   }
 
   return NextResponse.json(
