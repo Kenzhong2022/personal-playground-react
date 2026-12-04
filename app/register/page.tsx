@@ -132,7 +132,9 @@ function RegisterView() {
       {/* 右侧注册表单 */}
       <div className="flex-1 flex w-full items-center justify-center px-8 md:w-2/5 bg-(--ant-layout-body-bg)">
         <div className="w-full max-w-[400px] py-16">
-          <h1 className="mb-8 text-2xl font-bold text-(--ant-color-text)">创建新账户</h1>
+          <h1 className="mb-8 text-2xl font-bold text-(--ant-color-text)">
+            创建新账户
+          </h1>
 
           <Form<RegisterForm>
             form={form}
@@ -178,7 +180,7 @@ function RegisterView() {
               ]}
             >
               <Input
-                placeholder="邮箱验证码"
+                placeholder="请输入验证码"
                 maxLength={6}
                 inputMode="numeric"
                 suffix={

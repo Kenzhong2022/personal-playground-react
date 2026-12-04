@@ -3,8 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { App as AntApp, Button, Form, Input } from "antd";
-import { GoogleOutlined } from "@ant-design/icons";
+import { App as AntApp, Button, Form, Input, Typography } from "antd";
 import AuthBrandPanel from "@/components/AuthBrandPanel";
 import Turnstile from "@/components/Turnstile";
 
@@ -82,14 +81,17 @@ function LoginView() {
   return (
     <div className="flex min-h-screen bg-(--ant-layout-body-bg)">
       {/* 左侧品牌面板：移动端隐藏 */}
-      <AuthBrandPanel slogan="查看每天分享的精彩时刻，随时随地练习编程。" showBackLink />
+      <AuthBrandPanel slogan="查看每天分享的精彩时刻，随时随地练习编程。" />
 
       {/* 右侧登录表单 */}
       <div className="flex-1 flex w-full items-center justify-center px-8 md:w-2/5 bg-(--ant-layout-body-bg)">
         <div className="w-full max-w-[400px] py-16">
-          <h1 className="mb-8 text-2xl font-bold text-(--ant-color-text)">
-            登录 CodeBench
+          <h1 className="mb-8 text-3xl font-bold text-(--ant-color-text)">
+            My Playground
           </h1>
+          <h2 className="mb-8 text-2xl font-bold text-(--ant-color-text-secondary)">
+            登录后解锁全部功能
+          </h2>
 
           <Form<LoginForm>
             layout="vertical"
@@ -132,7 +134,11 @@ function LoginView() {
                 登录
               </Button>
             </Form.Item>
-            <div className="mb-8 text-center">
+            <div className="mb-8 text-center flex items-center justify-between">
+              <Typography.Text type="secondary" className="text-xs">
+                还没有账号？
+                <Link href="/register">立即注册</Link>
+              </Typography.Text>
               <Link
                 href="/forgot-password"
                 className="cursor-pointer text-sm text-(--ant-color-text-secondary) hover:text-(--ant-color-text)"
@@ -140,23 +146,6 @@ function LoginView() {
                 忘记密码了？
               </Link>
             </div>
-
-            {/* 两个附加按钮 */}
-            <Button
-              block
-              size="large"
-              onClick={() => message.info("Google 登录即将上线")}
-            >
-              <GoogleOutlined /> 使用 Google 登录
-            </Button>
-            <Button
-              block
-              size="large"
-              className="mt-4"
-              onClick={() => router.push("/register")}
-            >
-              创建新账户
-            </Button>
           </Form>
         </div>
       </div>
