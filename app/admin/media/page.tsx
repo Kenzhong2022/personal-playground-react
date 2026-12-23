@@ -5,11 +5,9 @@ import {
   App as AntApp,
   Breadcrumb,
   Button,
-  Card,
   Empty,
-  Image as AntImage,
-  Space,
   Input,
+  Masonry,
   Modal,
   Popconfirm,
   Spin,
@@ -18,18 +16,14 @@ import {
 } from "antd";
 import {
   DeleteOutlined,
-  EditOutlined,
-  FileImageOutlined,
-  FolderOutlined,
-  LinkOutlined,
+  FolderAddOutlined,
   ReloadOutlined,
-  SoundOutlined,
   UploadOutlined,
-  VideoCameraOutlined,
 } from "@ant-design/icons";
-import dayjs from "dayjs";
 import { copyText } from "@/lib/clipboard";
 import PageLayout from "@/components/PageLayout";
+import MediaCard, { type MediaItem } from "@/components/media/MediaCard";
+import MediaFolderCard from "@/components/media/MediaFolderCard";
 
 /**
  * @description 后台媒体管理：对 Supabase Storage media 桶（公开读）的图片 / 视频 /
@@ -38,44 +32,35 @@ import PageLayout from "@/components/PageLayout";
  *   前端不接触 Supabase 凭证
  */
 
-type MediaItem = {
-  name: string;
-  /** @description 展示名：中文名上传时 key 为编码形式，服务端解码还原后的原始名称 */
-  displayName?: string;
+type MediaBreadcrumb = {
+  /** @description 导航用 prefix（以 / 结尾，根目录为空串） */
   path: string;
-  isFolder: boolean;
-  size?: number;
-  mimetype?: string;
-  updatedAt?: string | null;
-  publicUrl?: string;
+  /** @description 后端解码后的展示名 */
+  name: string;
 };
 
-function formatSize(bytes?: number): string {
-  if (!bytes && bytes !== 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
-function mediaIcon(mimetype?: string) {
-  if (mimetype?.startsWith("image/")) return <FileImageOutlined />;
-  if (mimetype?.startsWith("video/")) return <VideoCameraOutlined />;
-  if (mimetype?.startsWith("audio/")) return <SoundOutlined />;
-  return <FileImageOutlined />;
-}
+const ROOT_BREADCRUMB: MediaBreadcrumb[] = [{ path: "", name: "media" }];
 
 export default function AdminMediaPage() {
-  const { message } = AntApp.useApp();
+  const { message, modal } = AntApp.useApp();
   const [prefix, setPrefix] = useState("");
   const [items, setItems] = useState<MediaItem[]>([]);
+  // 面包屑链路由后端解码返回，前端仅渲染
+  const [breadcrumbs, setBreadcrumbs] =
+    useState<MediaBreadcrumb[]>(ROOT_BREADCRUMB);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(0);
   const [preview, setPreview] = useState<MediaItem | null>(null);
   const [renaming, setRenaming] = useState<MediaItem | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renameSaving, setRenameSaving] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [folderName, setFolderName] = useState("");
+  const [folderSaving, setFolderSaving] = useState(false);
+  // 当前选中的文件夹路径：单击切换选中，导航离开或删除后清空
+  const [selectedFolderPath, setSelectedFolderPath] = useState<string | null>(
+    null,
+  );
   // 上传后刷新去抖：多个文件连续上传完成时只在最后一个完成后刷新一次
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -89,9 +74,13 @@ export default function AdminMediaPage() {
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error ?? "读取媒体列表失败");
         setItems(Array.isArray(data.items) ? data.items : []);
+        setBreadcrumbs(
+          Array.isArray(data.breadcrumbs) ? data.breadcrumbs : ROOT_BREADCRUMB,
+        );
       } catch (err) {
         message.error(err instanceof Error ? err.message : "读取媒体列表失败");
         setItems([]);
+        setBreadcrumbs(ROOT_BREADCRUMB);
       } finally {
         setLoading(false);
       }
@@ -161,35 +150,76 @@ export default function AdminMediaPage() {
     setRenameValue(item.displayName ?? item.name);
   }, []);
 
-  const submitRename = useCallback(async () => {
-    if (!renaming) return;
-    const next = renameValue.trim();
-    if (!next || next === (renaming.displayName ?? renaming.name)) {
-      setRenaming(null);
+  /** @description 单击文件夹卡片：再次点击同一卡片取消选中 */
+  const toggleFolderSelect = useCallback((item: MediaItem) => {
+    setSelectedFolderPath((prev) => (prev === item.path ? null : item.path));
+  }, []);
+
+  const openCreateFolder = useCallback(() => {
+    setFolderName("");
+    setCreatingFolder(true);
+  }, []);
+
+  const submitCreateFolder = useCallback(async () => {
+    const name = folderName.trim();
+    if (!name) {
+      setCreatingFolder(false);
       return;
     }
-    setRenameSaving(true);
+    setFolderSaving(true);
     try {
       const res = await fetch("/api/admin/media", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "rename",
-          from: renaming.path,
-          to: next,
-        }),
+        body: JSON.stringify({ action: "create-folder", name }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? "重命名失败");
-      message.success("已重命名");
-      setRenaming(null);
+      if (!res.ok) throw new Error(data?.error ?? "创建文件夹失败");
+      message.success(`已创建文件夹 ${name}`);
+      setCreatingFolder(false);
       void fetchList(prefix);
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "重命名失败");
+      message.error(err instanceof Error ? err.message : "创建文件夹失败");
     } finally {
-      setRenameSaving(false);
+      setFolderSaving(false);
     }
-  }, [fetchList, message, prefix, renameValue, renaming]);
+  }, [fetchList, folderName, message, prefix]);
+
+  /** @description 执行重命名请求（文件与文件夹按类型分流），成功返回 true */
+  const renameItem = useCallback(
+    async (item: MediaItem, nextName: string): Promise<boolean> => {
+      const next = nextName.trim();
+      if (!next || next === (item.displayName ?? item.name)) return false;
+      setRenameSaving(true);
+      try {
+        const res = await fetch("/api/admin/media", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            item.isFolder
+              ? { action: "rename-folder", from: item.path, to: next }
+              : { action: "rename", from: item.path, to: next },
+          ),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error ?? "重命名失败");
+        message.success("已重命名");
+        void fetchList(prefix);
+        return true;
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : "重命名失败");
+        return false;
+      } finally {
+        setRenameSaving(false);
+      }
+    },
+    [fetchList, message, prefix],
+  );
+
+  const submitRename = useCallback(async () => {
+    if (!renaming) return;
+    if (await renameItem(renaming, renameValue)) setRenaming(null);
+  }, [renameItem, renameValue, renaming]);
 
   const removeItem = useCallback(
     async (item: MediaItem) => {
@@ -197,7 +227,11 @@ export default function AdminMediaPage() {
         const res = await fetch("/api/admin/media", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "delete", paths: [item.path] }),
+          body: JSON.stringify(
+            item.isFolder
+              ? { action: "delete-folder", path: item.path }
+              : { action: "delete", paths: [item.path] },
+          ),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error ?? "删除失败");
@@ -210,19 +244,33 @@ export default function AdminMediaPage() {
     [fetchList, message, prefix],
   );
 
-  /** @description 面包屑：根目录 + prefix 逐级拆分，支持点击回跳 */
-  const breadcrumbItems = [
-    { title: "media", onClick: () => setPrefix("") },
-    ...(prefix
-      ? prefix
-          .replace(/\/$/, "")
-          .split("/")
-          .map((segment, index, all) => ({
-            title: segment,
-            onClick: () => setPrefix(`${all.slice(0, index + 1).join("/")}/`),
-          }))
-      : []),
-  ];
+  /** @description 删除当前选中的文件夹：清空选中态后走通用删除（内部按类型分流） */
+  const removeSelectedFolder = useCallback(async () => {
+    const item = items.find((x) => x.path === selectedFolderPath);
+    if (!item) return;
+    setSelectedFolderPath(null);
+    await removeItem(item);
+  }, [items, removeItem, selectedFolderPath]);
+
+  const selectedFolderItem = items.find((x) => x.path === selectedFolderPath);
+
+  /** @description 右键菜单删除：弹确认框后走通用删除并同步选中态 */
+  const confirmRemoveFolder = useCallback(
+    (item: MediaItem) => {
+      modal.confirm({
+        title: "确认删除？",
+        content: `将永久删除文件夹 ${item.displayName ?? item.name} 及其全部内容`,
+        okText: "删除",
+        cancelText: "取消",
+        okButtonProps: { danger: true },
+        onOk: () => {
+          setSelectedFolderPath((prev) => (prev === item.path ? null : prev));
+          return removeItem(item);
+        },
+      });
+    },
+    [modal, removeItem],
+  );
 
   return (
     <PageLayout>
@@ -243,6 +291,41 @@ export default function AdminMediaPage() {
             >
               刷新
             </Button>
+            {/* 新建文件夹仅根目录开放：禁用态按钮外层包 span 使 Tooltip 可触发 */}
+            <Tooltip title={prefix === "" ? "" : "请先返回根目录再创建文件夹"}>
+              <span className="inline-flex">
+                <Button
+                  icon={<FolderAddOutlined />}
+                  disabled={prefix !== ""}
+                  onClick={openCreateFolder}
+                >
+                  新建文件夹
+                </Button>
+              </span>
+            </Tooltip>
+            {/* 删除文件夹：选中卡片后可用，二次确认防误删 */}
+            <Popconfirm
+              title="确认删除？"
+              description={
+                selectedFolderItem
+                  ? `将永久删除文件夹 ${
+                      selectedFolderItem.displayName ?? selectedFolderItem.name
+                    } 及其全部内容`
+                  : ""
+              }
+              okText="删除"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => void removeSelectedFolder()}
+            >
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!selectedFolderItem}
+              >
+                删除文件夹
+              </Button>
+            </Popconfirm>
             <Upload
               multiple
               showUploadList={false}
@@ -259,7 +342,15 @@ export default function AdminMediaPage() {
             </Upload>
           </div>
         </div>
-        <Breadcrumb items={breadcrumbItems} />
+        <Breadcrumb
+          items={breadcrumbs.map((crumb) => ({
+            title: crumb.name,
+            onClick: () => {
+              setSelectedFolderPath(null);
+              setPrefix(crumb.path);
+            },
+          }))}
+        />
 
         {loading ? (
           <div className="flex items-center justify-center py-16">
@@ -268,108 +359,37 @@ export default function AdminMediaPage() {
         ) : items.length === 0 ? (
           <Empty description="此文件夹为空，点击右上角「上传媒体」添加资源" />
         ) : (
-          <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]">
-            {items.map((item) => (
-              <Card
-                key={item.path}
-                hoverable
-                className="overflow-hidden"
-                styles={{ body: { padding: "12px 16px" } }}
-                onClick={
-                  item.isFolder ? () => setPrefix(`${item.path}/`) : undefined
-                }
-                cover={
-                  /* cover 插槽：文件夹 / 视频 / 音频展示图标，图片直接缩略图（可点击放大） */
-                  <div
-                    className="flex aspect-3/4 items-center justify-center overflow-hidden"
-                    style={{ background: "var(--ant-color-fill-tertiary)" }}
-                  >
-                    {item.isFolder ? (
-                      <FolderOutlined
-                        style={{
-                          fontSize: 40,
-                          color: "var(--ant-color-primary)",
-                        }}
-                      />
-                    ) : item.mimetype?.startsWith("image/") &&
-                      item.publicUrl ? (
-                      <AntImage
-                        src={item.publicUrl}
-                        alt={item.displayName ?? item.name}
-                        className="h-full w-full object-contain"
-                        /* 根节点撑满封面区：img 的 h-full 需要父级有确定高度才生效 */
-                        styles={{ root: { width: "100%", height: "100%" } }}
-                        preview={{
-                          mask: { blur: true },
-                          cover: (
-                            <Space vertical align="center">
-                              预览
-                            </Space>
-                          ),
-                        }}
-                      />
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: 40,
-                          color: "var(--ant-color-text-quaternary)",
-                        }}
-                      >
-                        {mediaIcon(item.mimetype)}
-                      </span>
-                    )}
-                  </div>
-                }
-                actions={
-                  /* actions 插槽：文件卡片的链接 / 重命名 / 删除（文件夹无操作） */
-                  item.isFolder
-                    ? undefined
-                    : [
-                        <Tooltip key="link" title="复制公开链接">
-                          <LinkOutlined onClick={() => copyLink(item)} />
-                        </Tooltip>,
-                        <Tooltip key="rename" title="重命名">
-                          <EditOutlined onClick={() => openRename(item)} />
-                        </Tooltip>,
-                        <Popconfirm
-                          key="delete"
-                          title="确认删除？"
-                          description={`将永久删除 ${item.displayName ?? item.name}`}
-                          okText="删除"
-                          cancelText="取消"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={() => void removeItem(item)}
-                        >
-                          <DeleteOutlined />
-                        </Popconfirm>,
-                      ]
-                }
-              >
-                {/* Meta 插槽：展示名（中文名还原）+ 大小 / 更新时间 */}
-                <Card.Meta
-                  title={
-                    <span
-                      className="truncate text-sm font-normal"
-                      title={item.displayName ?? item.name}
-                    >
-                      {item.displayName ?? item.name}
-                    </span>
-                  }
-                  description={
-                    <span className="text-xs text-(--ant-color-text-tertiary)">
-                      {item.isFolder
-                        ? "文件夹"
-                        : `${formatSize(item.size)} · ${
-                            item.updatedAt
-                              ? dayjs(item.updatedAt).format("YYYY-MM-DD HH:mm")
-                              : "—"
-                          }`}
-                    </span>
-                  }
-                />
-              </Card>
-            ))}
-          </div>
+          <>
+            {/* 瀑布流布局：列数随断点变化（xs 2 → md 3 → xl 4 → xxl 5），间距对齐原 gap-4 */}
+            <Masonry
+              columns={{ xs: 2, md: 3, xl: 4, xxl: 5 }}
+              gutter={16}
+              fresh
+              items={items.map((item) => ({ key: item.path, data: item }))}
+              itemRender={({ data }) =>
+                data.isFolder ? (
+                  <MediaFolderCard
+                    item={data}
+                    selected={selectedFolderPath === data.path}
+                    onSelect={toggleFolderSelect}
+                    onOpenFolder={(path) => {
+                      setSelectedFolderPath(null);
+                      setPrefix(`${path}/`);
+                    }}
+                    onDelete={confirmRemoveFolder}
+                    onRenameSubmit={renameItem}
+                  />
+                ) : (
+                  <MediaCard
+                    item={data}
+                    onCopyLink={copyLink}
+                    onRename={openRename}
+                    onDelete={removeItem}
+                  />
+                )
+              }
+            />
+          </>
         )}
       </div>
 
@@ -393,6 +413,28 @@ export default function AdminMediaPage() {
         )}
       </Modal>
 
+      {/* 新建文件夹弹窗（仅根目录开放） */}
+      <Modal
+        open={creatingFolder}
+        title="新建文件夹"
+        okText="创建"
+        cancelText="取消"
+        confirmLoading={folderSaving}
+        onOk={() => void submitCreateFolder()}
+        onCancel={() => setCreatingFolder(false)}
+        destroyOnHidden
+      >
+        <Input
+          value={folderName}
+          onChange={(e) => setFolderName(e.target.value)}
+          onPressEnter={() => void submitCreateFolder()}
+          placeholder="文件夹名称"
+        />
+        <div className="mt-2 text-xs text-(--ant-color-text-tertiary)">
+          支持中文名称；创建后出现在当前列表顶部
+        </div>
+      </Modal>
+
       {/* 重命名弹窗 */}
       <Modal
         open={renaming !== null}
@@ -411,7 +453,9 @@ export default function AdminMediaPage() {
           placeholder="新的名称"
         />
         <div className="mt-2 text-xs text-(--ant-color-text-tertiary)">
-          展示名称支持中文；保存后存储文件与公开链接会同步更新
+          {renaming?.isFolder
+            ? "支持中文名称；重命名会连同文件夹内全部内容一起迁移"
+            : "展示名称支持中文；保存后存储文件与公开链接会同步更新"}
         </div>
       </Modal>
     </PageLayout>
