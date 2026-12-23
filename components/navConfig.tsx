@@ -8,7 +8,10 @@ import {
   CodeOutlined,
   DeepSeekFilled,
   DashboardOutlined,
+  FileImageOutlined,
+  HeartOutlined,
   MessageOutlined,
+  MobileOutlined,
   PictureOutlined,
   PlayCircleOutlined,
   SafetyOutlined,
@@ -158,6 +161,20 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // 小红书：一级导航分区，侧边栏目前仅一个「客户端」叶子
+    key: "/xhs",
+    label: "小红书",
+    icon: <HeartOutlined />,
+    sideNav: [
+      {
+        key: "/xhs/client",
+        label: "客户端",
+        description: "小红书客户端功能（规划中）",
+        icon: <MobileOutlined />,
+      },
+    ],
+  },
+  {
     key: "/admin",
     label: "后台管理中心",
     icon: <SettingOutlined />,
@@ -207,6 +224,12 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "媒体管理",
         description: "Supabase Storage 媒体资源增删改查（图片 / 视频 / 音频）",
         icon: <PictureOutlined />,
+      },
+      {
+        key: "/admin/xhs-posts",
+        label: "帖子管理",
+        description: "小红书帖子增删改查（封面可复用媒体管理公开链接）",
+        icon: <FileImageOutlined />,
       },
       {
         // 三级菜单：父项为分组不可跳转，点击展开子级；模块根路径重定向到默认子页
