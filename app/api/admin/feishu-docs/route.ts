@@ -11,19 +11,14 @@ import { callPython, errorResponse } from "@/lib/pythonApi";
  *   POST action=schedule-save   —— 保存/覆盖定时总结任务（同用户同链接唯一，Python 端校验字段）
  *   POST action=schedule-toggle —— 传 schedule_id + enabled，启用/停用定时任务
  *   POST action=schedule-delete —— 传 schedule_id，删除定时任务
- *   登录门禁与 /api/admin/media 一致（/api/auth/me 校验）；用户身份一律
+ *   登录鉴权统一由 Python 端 router 级切面（Depends）完成；用户身份一律
  *   由 Python 端从 cb_token Cookie 自行解析，本层只透传 Cookie，不传用户 id
  */
 
-/** @description Cookie 转发校验登录态 */
-async function currentUser(request: Request) {
+/** @description Python 端按会话 Cookie 鉴权，转发请求必须带上浏览器的 Cookie */
+function forwardHeaders(request: Request): Record<string, string> {
   const cookie = request.headers.get("cookie");
-  const me = await callPython("/api/auth/me", {
-    headers: cookie ? { cookie } : {},
-  });
-  return me.ok
-    ? (me.body as { user?: { id?: string } }).user
-    : undefined;
+  return cookie ? { cookie } : {};
 }
 
 /** @description 带 Cookie 转发请求到 Python 端（用户身份由 Python 解析 Cookie） */
@@ -45,10 +40,6 @@ async function forwardWithCookie(
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const params = new URL(request.url).searchParams;
 
   if (params.get("schedules") !== null) {
@@ -78,15 +69,12 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
   const { ok, status, body } = await callPython(
     `/api/reports/snapshots/${encodeURIComponent(docId)}`,
+    { headers: forwardHeaders(request) },
   );
   return ok ? NextResponse.json(body) : errorResponse(status, body);
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const payload = (await request.json().catch(() => null)) as {
     action?: unknown;
     wiki_url?: unknown;
@@ -159,7 +147,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const { ok, status, body } = await callPython("/api/reports/snapshots", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...forwardHeaders(request),
+      },
       body: JSON.stringify(
         docId ? { doc_id: docId } : { wiki_node_token: nodeToken },
       ),
@@ -187,7 +178,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const { ok, status, body: result } = await callPython("/api/reports/summaries", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...forwardHeaders(request),
+      },
       body: JSON.stringify(body),
     });
     return ok ? NextResponse.json(result) : errorResponse(status, result);

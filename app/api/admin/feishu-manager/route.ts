@@ -25,18 +25,8 @@ import { getFeishuAuthState, getFeishuAuthorizeUrl } from "@/lib/feishuAuth";
  *                             （服务端组件的纯链接按钮使用，保证 state 时效）
  *   POST action=oauth-exchange —— 传 code + state，转发 /api/feishu-manager/oauth/exchange
  *   Python 端未授权时返回 401，原样透传给前端引导重新授权
+ *   登录鉴权统一由 Python 端 router 级切面（Depends）完成，本层纯透明转发
  */
-
-/** @description Cookie 转发校验登录态 */
-async function currentUser(request: Request) {
-  const cookie = request.headers.get("cookie");
-  const me = await callPython("/api/auth/me", {
-    headers: cookie ? { cookie } : {},
-  });
-  return me.ok
-    ? (me.body as { user?: { id?: string } }).user
-    : undefined;
-}
 
 /** @description 带 Cookie 转发请求到 Python 端 */
 async function forwardWithCookie(
@@ -65,10 +55,6 @@ function originOf(request: Request): string {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const params = new URL(request.url).searchParams;
   const type = params.get("type");
   const refreshSuffix = params.get("refresh") === "true" ? "?refresh=true" : "";
@@ -182,10 +168,6 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const payload = (await request.json().catch(() => null)) as {
     action?: unknown;
     code?: unknown;

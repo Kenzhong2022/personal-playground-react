@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { callPython, errorResponse } from "@/lib/pythonApi";
 
 /**
- * @description 飞书私聊监控接口转发层（会话鉴权沿用 feishu-manager 转发模式）：
+ * @description 飞书私聊监控接口转发层（登录鉴权统一由 Python 端 router 级切面完成，
+ *   本层纯透明转发）：
  *   GET ?type=monitors      —— 转发 /api/feishu-chat/monitors，已登记的监控会话列表
  *   GET ?type=messages&chatId=oc_xxx&pageSize=&pageToken=
  *                           —— 转发 /api/feishu-chat/messages，会话历史消息（最新在前）
@@ -11,17 +12,6 @@ import { callPython, errorResponse } from "@/lib/pythonApi";
  *   POST action=remove      —— {chatId} 转发 DELETE /api/feishu-chat/monitors/{chatId}
  *   Python 端未授权返回 401，原样透传给前端引导重新授权
  */
-
-/** @description Cookie 转发校验登录态 */
-async function currentUser(request: Request) {
-  const cookie = request.headers.get("cookie");
-  const me = await callPython("/api/auth/me", {
-    headers: cookie ? { cookie } : {},
-  });
-  return me.ok
-    ? (me.body as { user?: { id?: string } }).user
-    : undefined;
-}
 
 /** @description 带 Cookie 转发 GET/POST/DELETE 到 Python 端 */
 async function forwardWithCookie(
@@ -42,10 +32,6 @@ async function forwardWithCookie(
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const params = new URL(request.url).searchParams;
   const type = params.get("type");
 
@@ -77,10 +63,6 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const payload = (await request.json().catch(() => null)) as {
     action?: unknown;
     mode?: unknown;

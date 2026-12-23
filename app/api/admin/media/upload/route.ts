@@ -3,25 +3,17 @@ import { callPython, errorResponse } from "@/lib/pythonApi";
 
 /**
  * @description 后台媒体上传转发层：multipart 原样透传给 Python 服务端
- *   （保留 Content-Type 边界，服务端校验媒体类型与大小），本路由仅做登录门禁与转发
+ *   （保留 Content-Type 边界，服务端校验媒体类型与大小），
+ *   登录鉴权统一由 Python 端 router 级切面（Depends）完成，本路由纯透明转发
  */
 
-/** @description Cookie 转发校验登录态 */
-async function currentUser(request: Request) {
+/** @description Python 端按会话 Cookie 鉴权，转发请求必须带上浏览器的 Cookie */
+function forwardHeaders(request: Request): Record<string, string> {
   const cookie = request.headers.get("cookie");
-  const me = await callPython("/api/auth/me", {
-    headers: cookie ? { cookie } : {},
-  });
-  return me.ok
-    ? (me.body as { user?: { id?: string } }).user
-    : undefined;
+  return cookie ? { cookie } : {};
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const user = await currentUser(request);
-  if (!user?.id) {
-    return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  }
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.startsWith("multipart/form-data")) {
     return NextResponse.json({ error: "请使用 multipart 上传" }, { status: 400 });
@@ -32,7 +24,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     "/api/admin/media/upload-file",
     {
       method: "POST",
-      headers: { "Content-Type": contentType },
+      headers: { "Content-Type": contentType, ...forwardHeaders(request) },
       body,
     },
   );
